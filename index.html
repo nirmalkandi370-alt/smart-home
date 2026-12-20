@@ -82,6 +82,12 @@ const FLOORS=[
  {id:'out',name:'Outside',devs:[['street','Street light']]}
 ];
 const state={};
+const NAMES={f1_light:'First floor light',f1_fan:'First floor fan',f1_ac:'First floor AC',g_light:'Ground floor light',g_fan:'Ground floor fan',g_ac:'Ground floor AC',out_street:'Street light'};
+let talk=false;
+function say(m){
+  if(!talk||!('speechSynthesis' in window))return;
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(m);u.lang=document.getElementById('lang').value;speechSynthesis.speak(u)}catch(e){}
+}
 let mode='demo',baseUrl='',bleDev=null,bleChar=null,bleBusy=false;
 
 const app=document.getElementById('app');
@@ -121,6 +127,7 @@ async function send(k,v){
   try{
     await transmit(k,v);
     log(`${k} ${v?'ON':'OFF'}${mode==='demo'?' (demo)':' sent'}`);
+    say((NAMES[k]||k)+' is '+(v?'on':'off'));
   }catch(e){
     state[k]=v?0:1;paint(k);
     setStatus('Command failed ('+k+'): '+(e.name==='AbortError'?'device did not respond. Check IP and that the phone/PC is on the same WiFi.':e.message),'err');
@@ -129,6 +136,7 @@ async function send(k,v){
 function setGroup(g,v){Object.keys(state).filter(k=>k.startsWith(g+'_')).forEach(k=>send(k,v))}
 
 app.addEventListener('click',e=>{
+  talk=false;
   const g=e.target.closest('[data-grp]'),d=e.target.closest('.dev');
   if(g)setGroup(g.dataset.grp,+g.dataset.v);
   else if(d)send(d.dataset.k,state[d.dataset.k]?0:1);
@@ -195,12 +203,12 @@ function parse(t){
   t=t.toLowerCase();
   const on=/\b(on|start|chalu|chalao|jalao)\b|चालू|जलाओ|चला/.test(t);
   const off=/\b(off|stop|band|bujhao)\b|बंद|बुझाओ/.test(t);
-  if(!on&&!off)return log('Not understood: "'+t+'"');
+  if(!on&&!off){say('Sorry, I did not understand');return log('Not understood: "'+t+'"')}
   const v=on&&!off?1:0;
   const fl=/street|outside|outdoor|सड़क|गली/.test(t)?'out':/ground|neeche|नीचे/.test(t)?'g':/first|1st|one|pehli|पहली|upper|upar/.test(t)?'f1':null;
   if(/everything|all devices|sab|सब/.test(t)&&!fl){Object.keys(state).forEach(k=>send(k,v));return}
   if(fl==='out'){send('out_street',v);return}
-  if(!fl)return log('Which floor? "'+t+'"');
+  if(!fl){say('Which floor?');return log('Which floor? "'+t+'"')}
   const dv=/light|lights|batti|bulb|लाइट|बत्ती/.test(t)?'light':/fan|पंखा|pankha/.test(t)?'fan':/\bac\b|a\.c|air condition|एसी/.test(t)?'ac':null;
   if(dv)send(fl+'_'+dv,v);else setGroup(fl,v);
 }
@@ -209,7 +217,7 @@ mic.onclick=()=>{
   if(rec){rec.stop();return}
   rec=new SR();rec.lang=document.getElementById('lang').value;rec.interimResults=false;
   rec.onstart=()=>{mic.classList.add('live');mic.textContent='🎤 Listening…'};
-  rec.onresult=e=>{const t=e.results[0][0].transcript;log('Heard: "'+t+'"');parse(t)};
+  rec.onresult=e=>{talk=true;const t=e.results[0][0].transcript;log('Heard: "'+t+'"');parse(t)};
   rec.onerror=e=>setStatus('Voice error: '+e.error+(e.error==='not-allowed'?' (allow microphone access)':''),'err');
   rec.onend=()=>{mic.classList.remove('live');mic.textContent='🎤 Voice';rec=null};
   rec.start();
