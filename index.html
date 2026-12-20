@@ -222,6 +222,7 @@ mic.onclick=()=>{
   rec.onend=()=>{mic.classList.remove('live');mic.textContent='🎤 Voice';rec=null};
   rec.start();
 };
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   /* ===== Assistant mode: say "Hey Home" then a command ===== */
 (function(){
   const ab=document.createElement('button');ab.id='asst';ab.textContent='🤖 Assistant';
@@ -282,7 +283,6 @@ mic.onclick=()=>{
   }
   ab.onclick=()=>on?stop():start();
 })();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
