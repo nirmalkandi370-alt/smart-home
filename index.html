@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Home Control</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1f7a4d">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#e9efe6;--panel:#fbfdf9;--ink:#1f2a24;--mute:#66736b;--line:#cfd9cb;--on:#1f7a4d;--onbg:#d8efe0;--warn:#b4531f}
+@media (prefers-color-scheme:dark){:root{--bg:#141a16;--panel:#1d2620;--ink:#e6efe8;--mute:#93a39a;--line:#2c3a31;--on:#59d392;--onbg:#21392b;--warn:#f0a070}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Trebuchet MS",Verdana,sans-serif;padding:16px;max-width:760px;margin-inline:auto}
+h1{font-size:1.6rem;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 16px}
+.bar{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,input,select{font:inherit;color:inherit}
+button,select{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+button.pri{background:var(--on);color:#fff;border-color:var(--on)}
+input{border:1px solid var(--line);background:transparent;border-radius:6px;padding:8px;flex:1;min-width:150px}
+#status{font-size:.9rem;margin-top:8px;padding:8px;border-radius:6px;background:var(--bg)}
+#status.ok{color:var(--on)}#status.err{color:var(--warn)}
+#mic.live{background:var(--warn);color:#fff;border-color:var(--warn)}
+.floor{margin-bottom:18px}
+.floor h2{font-size:1.1rem;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.dev{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:6px}
+.dev svg{width:30px;height:30px;stroke:var(--mute);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dev .st{font-size:.85rem;color:var(--mute)}
+.dev.on{background:var(--onbg);border-color:var(--on)}
+.dev.on svg{stroke:var(--on)}
+.dev.on .st{color:var(--on);font-weight:bold}
+.dev.on.fan svg{animation:spin 1.2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.dev.on.fan svg{animation:none}}
+.small{font-size:.85rem;padding:5px 9px}
+#log{font-size:.85rem;color:var(--mute);margin:0;padding-left:18px}
+</style>
+</head>
+<body>
+<h1>Smart Home Control</h1>
+<p class="sub">Lights, fans, ACs and the street light from one page.</p>
+
+<section class="bar" aria-label="Connection">
+  <div class="row">
+    <input id="ip" placeholder="ESP32 IP, e.g. 192.168.1.50" inputmode="decimal">
+    <button class="pri" id="wifi">Connect WiFi</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="ble">Connect Bluetooth</button>
+    <button id="disc">Disconnect</button>
+    <select id="lang" aria-label="Voice language">
+      <option value="en-US">Voice: English</option>
+      <option value="hi-IN">Voice: Hindi</option>
+    </select>
+    <button id="mic">🎤 Voice</button>
+  </div>
+  <div id="status" role="status">Demo mode: no device connected. Buttons only change the screen.</div>
+</section>
+
+<div id="app"></div>
+
+<section class="bar">
+  <strong>Voice commands</strong>
+  <p class="sub" style="margin:4px 0">Try: "first floor light on", "ground floor fan off", "street light on", "turn everything off", "ground floor all on".</p>
+  <ol id="log" aria-live="polite"></ol>
+</section>
+
+<script>
+const ICON={
+ light:'<svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>',
+ fan:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.5"/><path d="M12 10.5C12 6 10 3 8 3.5s-1 4 4 7M13.5 12c4.5 0 7.5-2 7-4s-4-1-7 4M12 13.5c0 4.5 2 7.5 4 7s1-4-4-7M10.5 12c-4.5 0-7.5 2-7 4s4 1 7-4"/></svg>',
+ ac:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="8" rx="2"/><path d="M7 16v3M12 16v4M17 16v3"/></svg>',
+ street:'<svg viewBox="0 0 24 24"><path d="M6 21V8a4 4 0 0 1 4-4h8M18 4v3M15 7h6l-1.5 4h-3zM4 21h6"/></svg>'
+};
+const FLOORS=[
+ {id:'f1',name:'1st floor',devs:[['light','Light'],['fan','Fan'],['ac','AC']]},
+ {id:'g',name:'Ground floor',devs:[['light','Light'],['fan','Fan'],['ac','AC']]},
+ {id:'out',name:'Outside',devs:[['street','Street light']]}
+];
+const state={};
+let mode='demo',baseUrl='',bleDev=null,bleChar=null,bleBusy=false;
+
+const app=document.getElementById('app');
+FLOORS.forEach(f=>{
+  const s=document.createElement('section');s.className='floor';
+  let h=`<h2><span>${f.name}</span><span class="row"><button class="small" data-grp="${f.id}" data-v="1">All on</button><button class="small" data-grp="${f.id}" data-v="0">All off</button></span></h2><div class="grid">`;
+  f.devs.forEach(([t,n])=>{const k=f.id+'_'+t;state[k]=0;
+    h+=`<button class="dev ${t==='fan'?'fan':''}" id="d_${k}" data-k="${k}" aria-pressed="false">${ICON[t]}<span>${n}</span><span class="st">Off</span></button>`});
+  s.innerHTML=h+'</div>';app.appendChild(s);
+});
+
+function paint(k){
+  const el=document.getElementById('d_'+k),on=state[k];
+  el.classList.toggle('on',!!on);el.setAttribute('aria-pressed',!!on);
+  el.querySelector('.st').textContent=on?'On':'Off';
+}
+function log(m){const li=document.createElement('li');li.textContent=m;const l=document.getElementById('log');l.prepend(li);while(l.children.length>6)l.lastChild.remove()}
+function setStatus(m,cls){const s=document.getElementById('status');s.textContent=m;s.className=cls||''}
+
+async function transmit(k,v){
+  if(mode==='wifi'){
+    const c=new AbortController();const t=setTimeout(()=>c.abort(),4000);
+    try{await fetch(`${baseUrl}/set?d=${k}&s=${v}`,{mode:'no-cors',signal:c.signal})}
+    finally{clearTimeout(t)}
+  }else if(mode==='ble'){
+    const data=new TextEncoder().encode(`${k}:${v}\n`);
+    while(bleBusy)await new Promise(r=>setTimeout(r,30));
+    bleBusy=true;
+    try{
+      if(bleChar.properties.writeWithoutResponse&&bleChar.writeValueWithoutResponse)await bleChar.writeValueWithoutResponse(data);
+      else await bleChar.writeValue(data);
+    }finally{bleBusy=false}
+  }
+}
+async function send(k,v){
+  state[k]=v;paint(k);
+  try{
+    await transmit(k,v);
+    log(`${k} ${v?'ON':'OFF'}${mode==='demo'?' (demo)':' sent'}`);
+  }catch(e){
+    state[k]=v?0:1;paint(k);
+    setStatus('Command failed ('+k+'): '+(e.name==='AbortError'?'device did not respond. Check IP and that the phone/PC is on the same WiFi.':e.message),'err');
+  }
+}
+function setGroup(g,v){Object.keys(state).filter(k=>k.startsWith(g+'_')).forEach(k=>send(k,v))}
+
+app.addEventListener('click',e=>{
+  const g=e.target.closest('[data-grp]'),d=e.target.closest('.dev');
+  if(g)setGroup(g.dataset.grp,+g.dataset.v);
+  else if(d)send(d.dataset.k,state[d.dataset.k]?0:1);
+});
+
+/* WiFi: test the device before switching to WiFi mode */
+document.getElementById('wifi').onclick=async()=>{
+  let ip=document.getElementById('ip').value.trim().replace(/\/+$/,'');
+  if(!ip)return setStatus('Enter the ESP32 IP address first.','err');
+  if(!/^https?:\/\//.test(ip))ip='http://'+ip;
+  setStatus('Connecting to '+ip+' …');
+  const c=new AbortController();const t=setTimeout(()=>c.abort(),4000);
+  try{
+    await fetch(ip+'/ping',{mode:'no-cors',signal:c.signal});
+    baseUrl=ip;mode='wifi';
+    setStatus('WiFi connected: '+ip,'ok');
+  }catch(e){
+    setStatus('Cannot reach '+ip+'. Check: 1) the ESP32 is powered and on the same WiFi, 2) the IP is correct (see Serial Monitor), 3) the page is opened at http://localhost, not https.','err');
+  }finally{clearTimeout(t)}
+};
+
+/* Bluetooth: accept any BLE device, then find a writable characteristic */
+const BLE_SERVICES=[
+ '6e400001-b5a3-f393-e0a9-e50e24dcca9e', // Nordic UART (ESP32 BLE UART)
+ '0000ffe0-0000-1000-8000-00805f9b34fb', // HM-10 / CC41 / AT-09
+ '0000dfb0-0000-1000-8000-00805f9b34fb', // Bluno / DFRobot
+ '49535343-fe7d-4ae5-8fa9-9fafd205e455', // Microchip / ISSC
+ '0000ffe5-0000-1000-8000-00805f9b34fb',
+ '0000fff0-0000-1000-8000-00805f9b34fb'
+];
+document.getElementById('ble').onclick=async()=>{
+  if(!navigator.bluetooth)return setStatus('Web Bluetooth is not available. Use Chrome or Edge on Android, Windows, macOS or Linux, and open the page at http://localhost. iPhone/iPad browsers do not support it.','err');
+  try{
+    bleDev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:BLE_SERVICES});
+    setStatus('Connecting to '+(bleDev.name||'device')+' …');
+    const srv=await bleDev.gatt.connect();
+    const services=await srv.getPrimaryServices();
+    bleChar=null;
+    for(const s of services){
+      for(const ch of await s.getCharacteristics()){
+        if(ch.properties.write||ch.properties.writeWithoutResponse){bleChar=ch;break}
+      }
+      if(bleChar)break;
+    }
+    if(!bleChar){bleDev.gatt.disconnect();return setStatus('Connected, but no writable Bluetooth characteristic was found. Use a BLE module (ESP32 BLE UART, HM-10). Classic Bluetooth modules like HC-05 do not work in browsers.','err')}
+    mode='ble';
+    setStatus('Bluetooth connected: '+(bleDev.name||'device'),'ok');
+    bleDev.addEventListener('gattserverdisconnected',()=>{if(mode==='ble'){mode='demo';setStatus('Bluetooth disconnected. Back to demo mode.','err')}});
+  }catch(e){
+    setStatus(e.name==='NotFoundError'?'No device selected.':'Bluetooth error: '+e.message,'err');
+  }
+};
+document.getElementById('disc').onclick=()=>{
+  if(bleDev&&bleDev.gatt.connected)bleDev.gatt.disconnect();
+  mode='demo';bleChar=null;baseUrl='';
+  setStatus('Disconnected. Demo mode.');
+};
+
+/* Voice control */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const mic=document.getElementById('mic');
+let rec=null;
+function parse(t){
+  t=t.toLowerCase();
+  const on=/\b(on|start|chalu|chalao|jalao)\b|चालू|जलाओ|चला/.test(t);
+  const off=/\b(off|stop|band|bujhao)\b|बंद|बुझाओ/.test(t);
+  if(!on&&!off)return log('Not understood: "'+t+'"');
+  const v=on&&!off?1:0;
+  const fl=/street|outside|outdoor|सड़क|गली/.test(t)?'out':/ground|neeche|नीचे/.test(t)?'g':/first|1st|one|pehli|पहली|upper|upar/.test(t)?'f1':null;
+  if(/everything|all devices|sab|सब/.test(t)&&!fl){Object.keys(state).forEach(k=>send(k,v));return}
+  if(fl==='out'){send('out_street',v);return}
+  if(!fl)return log('Which floor? "'+t+'"');
+  const dv=/light|lights|batti|bulb|लाइट|बत्ती/.test(t)?'light':/fan|पंखा|pankha/.test(t)?'fan':/\bac\b|a\.c|air condition|एसी/.test(t)?'ac':null;
+  if(dv)send(fl+'_'+dv,v);else setGroup(fl,v);
+}
+mic.onclick=()=>{
+  if(!SR)return setStatus('Voice control needs Chrome or Edge.','err');
+  if(rec){rec.stop();return}
+  rec=new SR();rec.lang=document.getElementById('lang').value;rec.interimResults=false;
+  rec.onstart=()=>{mic.classList.add('live');mic.textContent='🎤 Listening…'};
+  rec.onresult=e=>{const t=e.results[0][0].transcript;log('Heard: "'+t+'"');parse(t)};
+  rec.onerror=e=>setStatus('Voice error: '+e.error+(e.error==='not-allowed'?' (allow microphone access)':''),'err');
+  rec.onend=()=>{mic.classList.remove('live');mic.textContent='🎤 Voice';rec=null};
+  rec.start();
+};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
