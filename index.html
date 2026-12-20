@@ -222,6 +222,66 @@ mic.onclick=()=>{
   rec.onend=()=>{mic.classList.remove('live');mic.textContent='🎤 Voice';rec=null};
   rec.start();
 };
+/* ===== Assistant mode: say "Hey Home" then a command ===== */
+(function(){
+  const ab=document.createElement('button');ab.id='asst';ab.textContent='🤖 Assistant';
+  document.querySelectorAll('.bar .row')[1].appendChild(ab);
+  let on=false,awakeUntil=0,quietUntil=0,ar=null,lock=null;
+  const WAKE=/\b(hey|hi|hello|ok|okay)[\s,]*(home|ghar)\b|(हे|हेलो|हैलो|ओके)\s*(होम|घर)/i;
+  setInterval(()=>{if(window.speechSynthesis&&speechSynthesis.speaking)quietUntil=Date.now()+1200},200);
+  function reply(m){talk=true;say(m);log('Assistant: '+m)}
+  function intent(t){
+    const D=new Date();
+    if(/\b(time|samay)\b|kitne baje|टाइम|समय/.test(t))return reply('It is '+D.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
+    if(/\b(date|today|tarikh|aaj)\b|तारीख/.test(t)&&!/light|fan|ac\b/.test(t))return reply('Today is '+D.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'}));
+    if(/how are you|kaise ho|kya haal|कैसे हो/.test(t))return reply('I am good. How can I help you?');
+    if(/your name|who are you|tumhara naam|kaun ho|तुम कौन/.test(t))return reply('I am your smart home assistant.');
+    if(/thank|shukriya|dhanyavad|शुक्रिया|धन्यवाद/.test(t))return reply('You are welcome.');
+    if(/status|what.*(is|are) on|kya chalu|what is running/.test(t)){
+      const l=Object.keys(state).filter(k=>state[k]).map(k=>NAMES[k]);
+      return reply(l.length?l.join(', ')+(l.length>1?' are on':' is on'):'Everything is off');
+    }
+    if(/\b(bye|goodbye)\b|stop listening|stop assistant|alvida/.test(t)){reply('Okay, goodbye');return stop()}
+    if(/^(hello|hi|hey|namaste|नमस्ते)$/.test(t))return reply('Hello! How can I help?');
+    talk=true;parse(t);
+  }
+  function handle(t){
+    t=t.toLowerCase().trim();
+    if(WAKE.test(t)){t=t.replace(WAKE,'').replace(/^[\s,.]+/,'').trim();awakeUntil=Date.now()+10000;if(!t)return reply('Yes, I am listening')}
+    else if(Date.now()>awakeUntil)return;
+    awakeUntil=Date.now()+10000;
+    intent(t);
+  }
+  function listen(){
+    if(!on)return;
+    ar=new SR();ar.lang=document.getElementById('lang').value;ar.continuous=true;ar.interimResults=false;
+    ar.onresult=e=>{
+      for(let i=e.resultIndex;i<e.results.length;i++){
+        if(!e.results[i].isFinal)continue;
+        if(speechSynthesis.speaking||Date.now()<quietUntil)continue;
+        const t=e.results[i][0].transcript;log('Heard: "'+t+'"');handle(t);
+      }
+    };
+    ar.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){setStatus('Allow microphone access for the assistant.','err');stop()}};
+    ar.onend=()=>{if(on)setTimeout(listen,300)};
+    try{ar.start()}catch(x){}
+  }
+  async function start(){
+    if(!SR)return setStatus('Assistant needs Chrome or Edge.','err');
+    on=true;ab.textContent='🤖 Assistant: ON';ab.classList.add('pri');
+    try{lock=await navigator.wakeLock.request('screen')}catch(e){}
+    setStatus('Assistant is listening. Say "Hey Home", then your command.','ok');
+    reply('Assistant is on. Say hey home.');
+    listen();
+  }
+  function stop(){
+    on=false;ab.textContent='🤖 Assistant';ab.classList.remove('pri');
+    try{ar&&ar.abort()}catch(e){}
+    try{lock&&lock.release()}catch(e){}
+    setStatus('Assistant is off.');
+  }
+  ab.onclick=()=>on?stop():start();
+})();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
