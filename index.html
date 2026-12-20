@@ -194,36 +194,7 @@ document.getElementById('disc').onclick=()=>{
   mode='demo';bleChar=null;baseUrl='';
   setStatus('Disconnected. Demo mode.');
 };
-
-/* Voice control */
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-const mic=document.getElementById('mic');
-let rec=null;
-function parse(t){
-  t=t.toLowerCase();
-  const on=/\b(on|start|chalu|chalao|jalao)\b|चालू|जलाओ|चला/.test(t);
-  const off=/\b(off|stop|band|bujhao)\b|बंद|बुझाओ/.test(t);
-  if(!on&&!off){say('Sorry, I did not understand');return log('Not understood: "'+t+'"')}
-  const v=on&&!off?1:0;
-  const fl=/street|outside|outdoor|सड़क|गली/.test(t)?'out':/ground|neeche|नीचे/.test(t)?'g':/first|1st|one|pehli|पहली|upper|upar/.test(t)?'f1':null;
-  if(/everything|all devices|sab|सब/.test(t)&&!fl){Object.keys(state).forEach(k=>send(k,v));return}
-  if(fl==='out'){send('out_street',v);return}
-  if(!fl){say('Which floor?');return log('Which floor? "'+t+'"')}
-  const dv=/light|lights|batti|bulb|लाइट|बत्ती/.test(t)?'light':/fan|पंखा|pankha/.test(t)?'fan':/\bac\b|a\.c|air condition|एसी/.test(t)?'ac':null;
-  if(dv)send(fl+'_'+dv,v);else setGroup(fl,v);
-}
-mic.onclick=()=>{
-  if(!SR)return setStatus('Voice control needs Chrome or Edge.','err');
-  if(rec){rec.stop();return}
-  rec=new SR();rec.lang=document.getElementById('lang').value;rec.interimResults=false;
-  rec.onstart=()=>{mic.classList.add('live');mic.textContent='🎤 Listening…'};
-  rec.onresult=e=>{talk=true;const t=e.results[0][0].transcript;log('Heard: "'+t+'"');parse(t)};
-  rec.onerror=e=>setStatus('Voice error: '+e.error+(e.error==='not-allowed'?' (allow microphone access)':''),'err');
-  rec.onend=()=>{mic.classList.remove('live');mic.textContent='🎤 Voice';rec=null};
-  rec.start();
-};
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-  /* ===== Assistant mode: say "Hey Home" then a command ===== */
+/* ===== Assistant mode: say "Hey Home" then a command ===== */
 (function(){
   const ab=document.createElement('button');ab.id='asst';ab.textContent='🤖 Assistant';
   document.querySelectorAll('.bar .row')[1].appendChild(ab);
